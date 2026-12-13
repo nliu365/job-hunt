@@ -251,37 +251,167 @@ def desired_replicas(in_flight, target_per_replica, current, min_r=0, max_r=10,
 
 
 # ---------------------------------------------------------------------------
-# 7. S-expression parser + evaluator (reported in a Baseten coding round)
+# 7. Simplified S-expression parser (reported Baseten coding round)
+#    Constraints: one sequential pass, index-based, no split().
+#    Part 1: atom.  Part 2: single-level list with strict error handling,
+#    stop at the first invalid character.  Part 3: nested lists, recursive.
+#
+#    Error contract (agree on it out loud before coding Part 2):
+#      - raise ParseError carrying the 0-based position and a reason
+#      - parsing stops at the first error; no partial result is returned
+#      - invalid = any char that is not whitespace, a paren, or an atom char;
+#        also: missing "(", missing ")", stray ")", text after the closing ")",
+#        empty input, and (Part 2 only) a nested "("
+#    Grammar:
+#      expr := atom | list
+#      list := "(" { ws | expr } ")"
+#      atom := one or more of [A-Za-z0-9] or _ - + * / . < > = ! ?
+#    Each character is examined once: every helper takes an index and
+#    returns the next index, so the pass never rewinds. O(n) time.
 # ---------------------------------------------------------------------------
-def tokenize(s):
-    return s.replace("(", " ( ").replace(")", " ) ").split()
+ATOM_PUNCT = "_-+*/.<>=!?"
+WHITESPACE = " \t\n\r"
 
 
-def parse(tokens):
-    def read(i):
-        if i >= len(tokens):
-            raise SyntaxError("unexpected end")
-        t = tokens[i]
-        if t == "(":
-            out, i = [], i + 1
-            while i < len(tokens) and tokens[i] != ")":
-                node, i = read(i)
-                out.append(node)
-            if i >= len(tokens):
-                raise SyntaxError("missing )")
-            return out, i + 1
-        if t == ")":
-            raise SyntaxError("unexpected )")
+class ParseError(Exception):
+    def __init__(self, pos, msg):
+        super().__init__(f"{msg} at position {pos}")
+        self.pos, self.msg = pos, msg
+
+
+def is_atom_char(c):
+    return c.isascii() and (c.isalnum() or c in ATOM_PUNCT)
+
+
+def skip_ws(s, i):
+    while i < len(s) and s[i] in WHITESPACE:
+        i += 1
+    return i
+
+
+def to_value(text):
+    """Numbers become int/float, everything else stays a symbol string."""
+    for cast in (int, float):
         try:
-            return (float(t) if "." in t else int(t)), i + 1
+            return cast(text)
         except ValueError:
-            return t, i + 1
-    node, i = read(0)
-    if i != len(tokens):
-        raise SyntaxError("trailing tokens")
+            pass
+    return text
+
+
+# --- Part 1 ---------------------------------------------------------------
+def parse_atom(s, i=0):
+    """Read one atom starting at s[i]. Returns (value, next_index)."""
+    start = i
+    while i < len(s) and is_atom_char(s[i]):
+        i += 1
+    if i == start:
+        if i >= len(s):
+            raise ParseError(i, "unexpected end of input, expected atom")
+        raise ParseError(i, f"invalid character {s[i]!r}")
+    return to_value(s[start:i]), i
+
+
+def expect_end(s, i):
+    """After a complete expression only whitespace may remain."""
+    i = skip_ws(s, i)
+    if i < len(s):
+        what = "unexpected ')'" if s[i] == ")" else f"unexpected character {s[i]!r}"
+        raise ParseError(i, f"{what} after expression")
+
+
+# --- Part 2 ---------------------------------------------------------------
+def parse_flat_list(s):
+    """Parse "(a b 12)": one level only, no list inside a list."""
+    i = skip_ws(s, 0)
+    if i >= len(s):
+        raise ParseError(i, "empty input, expected '('")
+    if s[i] != "(":
+        raise ParseError(i, f"expected '(' but found {s[i]!r}")
+    i += 1
+    items = []
+    while True:
+        i = skip_ws(s, i)
+        if i >= len(s):
+            raise ParseError(i, "unexpected end of input, missing ')'")
+        c = s[i]
+        if c == ")":
+            i += 1
+            break
+        if c == "(":
+            raise ParseError(i, "nested list not allowed here")
+        if not is_atom_char(c):
+            raise ParseError(i, f"invalid character {c!r}")   # stop at first bad char
+        atom, i = parse_atom(s, i)
+        items.append(atom)
+    expect_end(s, i)
+    return items
+
+
+# --- Part 3 ---------------------------------------------------------------
+def parse_expr(s, i):
+    """Parse one expression (atom or list) at s[i]. Returns (node, next_index)."""
+    i = skip_ws(s, i)
+    if i >= len(s):
+        raise ParseError(i, "unexpected end of input")
+    c = s[i]
+    if c == ")":
+        raise ParseError(i, "unexpected ')'")
+    if c != "(":
+        return parse_atom(s, i)                 # raises on an invalid char
+    i += 1
+    items = []
+    while True:
+        i = skip_ws(s, i)
+        if i >= len(s):
+            raise ParseError(i, "unexpected end of input, missing ')'")
+        if s[i] == ")":
+            return items, i + 1
+        node, i = parse_expr(s, i)              # recursion handles nesting
+        items.append(node)
+
+
+def parse(s):
+    """Parse a whole string as exactly one expression."""
+    node, i = parse_expr(s, 0)
+    expect_end(s, i)
     return node
 
 
+def parse_iterative(s):
+    """Same result with an explicit stack: no recursion limit on deep nesting.
+    Talking point if asked "what about 100k nested parens?"."""
+    stack, root, have_root, i = [], None, False, 0
+    while True:
+        i = skip_ws(s, i)
+        if i >= len(s):
+            break
+        c = s[i]
+        if have_root:
+            what = "unexpected ')'" if c == ")" else f"unexpected character {c!r}"
+            raise ParseError(i, f"{what} after expression")
+        if c == "(":
+            stack.append([])
+            i += 1
+            continue
+        if c == ")":
+            if not stack:
+                raise ParseError(i, "unexpected ')'")
+            node, i = stack.pop(), i + 1
+        else:
+            node, i = parse_atom(s, i)
+        if stack:
+            stack[-1].append(node)
+        else:
+            root, have_root = node, True
+    if stack:
+        raise ParseError(i, "unexpected end of input, missing ')'")
+    if not have_root:
+        raise ParseError(i, "unexpected end of input")
+    return root
+
+
+# --- Possible extension: evaluate the parsed tree ---------------------------
 def evaluate(node, env=None):
     env = env or {}
     if isinstance(node, (int, float)):
@@ -392,14 +522,45 @@ async def _tests():
     assert desired_replicas(5, 10, 3, scale_down_ok=False) == 3
 
     # 7
-    assert parse(tokenize("(+ 1 (* 2 3))")) == ["+", 1, ["*", 2, 3]]
-    assert evaluate(parse(tokenize("(let x 2 (+ x (* x 3) (- 10 4)))"))) == 14
-    for bad_src in ("(+ 1", ")", "(+ 1) 2"):
+    def err(fn, src):
         try:
-            parse(tokenize(bad_src))
-            raise AssertionError(bad_src)
-        except SyntaxError:
-            pass
+            fn(src)
+        except ParseError as e:
+            return e.pos
+        raise AssertionError(f"no error for {src!r}")
+
+    # part 1
+    assert parse_atom("hello") == ("hello", 5) and parse_atom("42") == (42, 2)
+    assert parse_atom("3.5 x") == (3.5, 3) and parse_atom("foo-bar?)", 0) == ("foo-bar?", 8)
+    assert err(parse_atom, "") == 0 and err(parse_atom, "#x") == 0
+    # part 2
+    assert parse_flat_list("(a b c)") == ["a", "b", "c"]
+    assert parse_flat_list("  ( add 1  2.5\n)  ") == ["add", 1, 2.5]
+    assert parse_flat_list("()") == []
+    assert err(parse_flat_list, "(a b # c)") == 5        # first invalid char
+    assert err(parse_flat_list, "(a $b @c)") == 3        # stops at the first one
+    assert err(parse_flat_list, "(a b") == 4             # missing )
+    assert err(parse_flat_list, "a b)") == 0             # missing (
+    assert err(parse_flat_list, "(a (b))") == 3          # nested not allowed
+    assert err(parse_flat_list, "(a) b") == 4            # trailing text
+    assert err(parse_flat_list, "(a))") == 3             # extra )
+    assert err(parse_flat_list, "") == 0 and err(parse_flat_list, "   ") == 3
+    # part 3, both implementations
+    for p in (parse, parse_iterative):
+        assert p("(+ 1 (* 2 3))") == ["+", 1, ["*", 2, 3]]
+        assert p("(a (b (c d)) () e)") == ["a", ["b", ["c", "d"]], [], "e"]
+        assert p("((()))") == [[[]]] and p(" atom ") == "atom" and p("(a(b)c)") == ["a", ["b"], "c"]
+        assert err(p, "(a (b c)") == 8                   # unbalanced: missing )
+        assert err(p, "(a b))") == 5                     # unbalanced: extra )
+        assert err(p, ")") == 0 and err(p, "") == 0
+        assert err(p, "(a (b % c))") == 6                # invalid char, nested
+        assert err(p, "%") == 0 and err(p, "(a) (b)") == 4 and err(p, "a b") == 2
+    deep = "(" * 50000 + ")" * 50000                     # recursion would overflow
+    node, depth = parse_iterative(deep), 0
+    while node:
+        node, depth = node[0], depth + 1
+    assert depth == 49999
+    assert evaluate(parse("(let x 2 (+ x (* x 3) (- 10 4)))")) == 14
     print("all tests passed")
 
 

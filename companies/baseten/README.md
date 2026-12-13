@@ -47,20 +47,20 @@ Python to have in the fingers: `asyncio.Semaphore`, `asyncio.Queue`, `asyncio.wa
 | 4 | Log parsing → per-model p50/p95/p99, sliding window | "Data parsing" + customer debugging |
 | 5 | SSE stream parser → TTFT and tokens/sec | What an FDE does for an LLM customer |
 | 6 | Least-loaded router + replica count from in-flight load | Autoscaling follow-ups |
-| 7 | S-expression parser and evaluator | Reported in a Baseten coding round |
+| 7 | Simplified S-expression parser: single pass, no `split()`, three parts (atom, flat list with strict errors, nested) | Reported in a Baseten coding round |
 
-Drill: blank out a solution, re-implement in 20–25 min, out loud. Do 1, 3, 2 first.
+Drill: blank out a solution, re-implement in 20–25 min, out loud. Do 7, 1, 3 first.
 
 ## Sunday plan
 
 | Block | Time | What |
 |---|---|---|
-| 1 | 60 min | Problems 1 and 3 from scratch, timed, talking |
-| 2 | 45 min | Problems 2 and 4; then say the follow-up answers aloud |
-| 3 | 30 min | Problems 5 and 7 |
+| 1 | 60 min | Problems 7 and 1 from scratch, timed, talking |
+| 2 | 45 min | Problems 3 and 2; then say the follow-up answers aloud |
+| 3 | 30 min | Problems 4 and 5 |
 | 4 | 30 min | Read the two Baseten FDE blog posts and skim the Truss quickstart |
 | 5 | 20 min | Rehearse intro, "why FDE", and my questions |
-| Mon AM | 20 min | Open CoderPad, check Python version runs; redo problem 1 once |
+| Mon AM | 20 min | Open CoderPad, check Python version runs; redo problem 7 once |
 
 ## Follow-up answers to have ready
 
