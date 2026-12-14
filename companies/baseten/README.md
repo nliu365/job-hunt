@@ -37,7 +37,7 @@ Python to have in the fingers: `asyncio.Semaphore`, `asyncio.Queue`, `asyncio.wa
 
 ## Practice set
 
-`practice.py` in this folder — 7 problems with tested reference solutions:
+`practice.py` in this folder — 10 problems with tested reference solutions:
 
 | # | Problem | Why it's likely |
 |---|---|---|
@@ -47,20 +47,30 @@ Python to have in the fingers: `asyncio.Semaphore`, `asyncio.Queue`, `asyncio.wa
 | 4 | Log parsing → per-model p50/p95/p99, sliding window | "Data parsing" + customer debugging |
 | 5 | SSE stream parser → TTFT and tokens/sec | What an FDE does for an LLM customer |
 | 6 | Least-loaded router + replica count from in-flight load | Autoscaling follow-ups |
+| 8 | Download a file in parallel chunks (Range requests, thread pool, retry, atomic write) | Reported |
+| 9 | Run blocking API calls in parallel (thread pool, ordered results, per-call errors, timeout) | Reported |
+| 10 | File hash table — two readings: duplicate files by content hash, or a file-backed key-value store | Reported; ask which they mean |
 | 7 | Simplified S-expression parser: single pass, no `split()`, three parts (atom, flat list with strict errors, nested) | Reported in a Baseten coding round |
 
-Drill: blank out a solution, re-implement in 20–25 min, out loud. Do 7, 1, 3 first.
+Drill: blank out a solution, re-implement in 20–25 min, out loud. Do 8, 9, 10, 7 first — those four are the ones candidates report.
 
-## Sunday plan
+## Monday morning plan (interview at 11:00)
 
-| Block | Time | What |
-|---|---|---|
-| 1 | 60 min | Problems 7 and 1 from scratch, timed, talking |
-| 2 | 45 min | Problems 3 and 2; then say the follow-up answers aloud |
-| 3 | 30 min | Problems 4 and 5 |
-| 4 | 30 min | Read the two Baseten FDE blog posts and skim the Truss quickstart |
-| 5 | 20 min | Rehearse intro, "why FDE", and my questions |
-| Mon AM | 20 min | Open CoderPad, check Python version runs; redo problem 7 once |
+| Time | What |
+|---|---|
+| 45 min | Problem 8 from scratch, run it, break it (kill a chunk), fix it |
+| 30 min | Problem 9, then 10a |
+| 20 min | Read through 7 and 10b; say the error contract and follow-ups aloud |
+| 15 min | Intro, "why FDE", questions for Jimmy |
+| 10:45 | Open CoderPad, confirm Python runs, close notetaker tools |
+
+You are expected to run and debug in the session: run early, after the first 10 lines, and print intermediate values rather than reasoning in your head.
+
+Things to say for the reported problems:
+
+- Chunked download: threads, because the work is network I/O and the GIL is released. Each worker writes at its own offset. A failed chunk is retried alone. Write to a temp file and rename, so a failure never leaves a half file.
+- Blocking calls: thread pool with a cap; keep input order by index; return per-call errors instead of failing the batch; a timeout stops the wait but cannot kill the thread, so the client needs its own timeout.
+- File hash table: ask which meaning. Duplicates: group by size, then hash in blocks. Store: append-only log plus in-memory index, replay on open.
 
 ## Follow-up answers to have ready
 
